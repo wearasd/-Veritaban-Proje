@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<title>230404803_cemalkilic</title>
+<style>
+@page { size: A4; margin: 22mm 20mm; }
+body { font-family: "Times New Roman", serif; font-size: 11.5pt; line-height: 1.45; color:#111; text-align: justify; }
+h1 { font-size: 16pt; margin: 18pt 0 6pt; page-break-after: avoid; }
+h2 { font-size: 13pt; margin: 12pt 0 4pt; page-break-after: avoid; }
+p { margin: 5pt 0; }
+code, pre { font-family: Consolas, "Courier New", monospace; font-size: 9pt; }
+pre { background:#f3f4f6; border:1px solid #d1d5db; padding:6pt 8pt; white-space: pre-wrap; text-align:left; page-break-inside: avoid; }
+table { border-collapse: collapse; width:100%; margin: 6pt 0; font-size: 10pt; page-break-inside: avoid; }
+th, td { border:1px solid #6b7280; padding:3pt 5pt; text-align:left; vertical-align: top; }
+th { background:#e5e7eb; }
+.cover { text-align:center; page-break-after: always; padding-top: 70mm; }
+.cover h1 { font-size: 24pt; margin: 20pt 0; }
+.cover .l { font-size: 14pt; margin: 8pt 0; }
+.pb { page-break-before: always; }
+figcaption, .cap { font-size: 10pt; text-align:center; font-style: italic; margin-bottom: 8pt; }
+img { max-width: 100%; display:block; margin: 6pt auto; }
+ol.ref li { margin-bottom: 5pt; text-align:left; }
+</style></head><body>
+
+<div class="cover">
+  <div class="l"><b>Ders: Modern Veritabanı Teknolojileri</b></div>
+  <h1>Riskora: PostgreSQL ve Random Forest Entegrasyonu ile Kredi Temerrüt Karar Destek Sistemi</h1>
+  <div class="l">Proje: Veritabanı ve Makine Öğrenmesi Entegrasyonu</div>
+  <br><br>
+  <div class="l"><b>Ad-Soyad:</b> Cemal Kılıç</div>
+  <div class="l"><b>Numara:</b> 230404803</div>
+</div>
+
+<h1>Özet (Abstract)</h1>
+<p><b>Amaç.</b> Bu projede veritabanının yalnızca veri depolama değil, makine öğrenmesi tabanlı bir karar destek sisteminin hem girdi kaynağı hem de çıktı hedefi olarak kullanılması gösterilmiştir. Senaryo olarak, müşteri verilerine dayalı <i>risk sınıflandırması</i> seçilmiş ve bir bankanın kredi başvurusunda müşterinin temerrüde düşme (kredi geri ödememe) olasılığı tahmin edilmiştir.</p>
+<p><b>Veritabanı sistemi.</b> İlişkisel veritabanı olarak PostgreSQL 16 kullanılmıştır. 100.000 müşteri kaydı ve 28 sütundan oluşan Kaggle tabanlı veri seti Docker ilk kurulumunda <code>raw_kredi_verileri</code> tablosuna <code>COPY</code> ile aktarılmıştır. Eğitim verisi hiçbir aşamada manuel CSV olarak okunmamış, Java uygulaması tarafından JDBC üzerinden SQL sorgusuyla doğrudan PostgreSQL'den çekilmiştir.</p>
+<p><b>İncelenen mekanizma.</b> Veritabanı ile model arasında <i>iki yönlü veri akışı</i> kurulmuştur: (1) PostgreSQL → model: SQL ile eğitim verisinin çekilmesi; (2) model → PostgreSQL: yeni başvurular için üretilen tahmin sınıfı, temerrüt olasılığı ve tam girdi özeti (JSONB) <code>tahmin_kayitlari</code> tablosuna yazılmaktadır. Veri tipleri, CHECK kısıtları ve indeksler ile ilişkisel şemanın veri bütünlüğüne ve sorgu süresine katkısı incelenmiştir. Sistem Java 21, Spring Boot ve Tribuo kütüphanesi ile geliştirilmiş, Docker Compose ile tek makinede çalıştırılmıştır.</p>
+<p><b>Temel sonuçlar.</b> 100 ağaçlı ve azami derinliği 12 olan Random Forest modeli, sınıf dağılımı korunarak ayrılan %80 eğitim (80.000) / %20 test (20.000) kümesi üzerinde değerlendirilmiştir. Test sonuçları: Accuracy 0,8530, Precision 0,4605, Recall 0,8163, F1-score 0,5888, ROC-AUC 0,9130. Veri dengesiz olduğu için (%12,9 temerrüt) model azınlık sınıfı yakalamaya (yüksek recall) öncelik vermiş, bunun bedeli olarak precision düşük kalmıştır. Sistem; web arayüzü, REST API ve Swagger dokümantasyonu ile uçtan uca çalışmaktadır.</p>
+<p><b>Anahtar kelimeler:</b> PostgreSQL, Random Forest, kredi riski, JDBC, Spring Boot, Tribuo, Docker.</p>
+
+<h1 class="pb">1. Giriş</h1>
+<h2>1.1 Problem Tanımı</h2>
+<p>Bankacılıkta kredi verme kararı, başvuranın geri ödeme gücünün doğru değerlendirilmesine bağlıdır. Yanlış onaylanan krediler doğrudan zarara, yanlış reddedilen krediler ise kaçırılan gelire yol açar. Bu projede müşterinin demografik bilgileri, gelir ve borç durumu, kredi skoru ve geçmiş ödeme davranışları kullanılarak bir başvurunun <b>temerrüde düşme olasılığı</b> tahmin edilen bir ikili sınıflandırma problemi ele alınmıştır (0: temerrüt yok, 1: temerrüt).</p>
+<h2>1.2 Veritabanı Seçimi ve Kullanım Alanları</h2>
+<p>PostgreSQL; ACID uyumlu, açık kaynaklı, güçlü tip sistemi, CHECK/PRIMARY KEY kısıtları, çok çeşitli indeks türleri ve <code>JSONB</code> desteğine sahip bir ilişkisel veritabanı yönetim sistemidir (PostgreSQL Global Development Group, 2024). Finans, e-ticaret, telekomünikasyon ve coğrafi bilgi sistemleri gibi tutarlılığın kritik olduğu alanlarda yaygın kullanılır. Kredi başvuru verisi sabit şemalı ve sayısal ağırlıklı olduğundan ilişkisel model doğal bir uyum sağlar; ayrıca tahmin çıktısına ait esnek, tam girdi kaydı için JSONB kolonu kullanılarak ilişkisel ve yarı yapısal modelin avantajları birleştirilmiştir.</p>
+<h2>1.3 Teknik Soru ve Kuramsal Arka Plan</h2>
+<p>Projede şu teknik sorulara cevap aranmıştır: (i) Bir makine öğrenmesi modeli, verisini CSV dosyalarına bağımlı kalmadan doğrudan ilişkisel veritabanından alıp eğitilebilir mi? (ii) Model çıktıları kalıcı olarak aynı veritabanına yazılarak denetlenebilir bir karar destek kaydı oluşturulabilir mi? (iii) İlişkisel tablo yapısı ve indeksler, veri işleme sürecini nasıl etkiler?</p>
+<p>Kullanılan algoritma olan <b>Random Forest</b>, bootstrap örneklemesi ve her bölünmede rastgele özellik alt kümesi seçimi ile çok sayıda karar ağacı eğitip bunların oylamasıyla sonuç üretir (Breiman, 2001). Varyansı düşürür, doğrusal olmayan ilişkileri yakalar ve karma (sayısal + kategorik) veride sağlam sonuç verir. Sınıf dengesizliği (%87 / %13) nedeniyle yalnızca accuracy değil; precision, recall, F1 ve ROC-AUC birlikte değerlendirilmiştir (Fawcett, 2006).</p>
+
+<h1>2. Sistem Mimarisi</h1>
+<p>Sistem; istemci, REST API, makine öğrenmesi modeli, veritabanı ve model deposu bileşenlerinden oluşur. Tüm bileşenler Docker Compose ile <b>tek bir makinede</b> (üç konteyner: <code>db</code>, <code>trainer</code>, <code>api</code>) çalışır; dağıtık bir yapı yoktur. Ayrı bir cache katmanı kullanılmamıştır; model, API açılışında bellekte tutulduğu için çıkarım sırasında diske veya veritabanına gitmeden çalışır.</p>
+<img src="mimari-diyagram.svg" alt="Mimari diyagram">
+<div class="cap">Şekil 1. Sistem mimarisi ve iki yönlü veri akışı</div>
+<h2>2.1 Bileşenler</h2>
+<table>
+<tr><th>Bileşen</th><th>Teknoloji</th><th>Görev</th></tr>
+<tr><td>İstemci</td><td>HTML, CSS, JavaScript</td><td>25 alanlı başvuru formu, risk sonucu, tahmin geçmişi</td></tr>
+<tr><td>API</td><td>Java 21, Spring Boot, Springdoc</td><td>Doğrulama, tahmin, geçmiş, model bilgisi, sağlık kontrolü, Swagger (<code>/docs</code>)</td></tr>
+<tr><td>ML modeli</td><td>Tribuo 4.3.2 Random Forest</td><td>Eğitim (trainer profili) ve çıkarım (API)</td></tr>
+<tr><td>Veritabanı</td><td>PostgreSQL 16</td><td>Kaynak veri ve tahmin kayıtlarının kalıcı depolanması</td></tr>
+<tr><td>Model deposu</td><td>Dosya sistemi (Docker volume)</td><td>Protobuf model, ön işleme parametreleri, metrikler (JSON)</td></tr>
+</table>
+<h2>2.2 Veri Akışı ve Protokoller</h2>
+<ol>
+<li><b>İlk yükleme:</b> Kaggle CSV dosyası, PostgreSQL konteyneri ilk açılırken <code>COPY</code> komutu ile <code>raw_kredi_verileri</code> tablosuna aktarılır (yalnızca bir kez).</li>
+<li><b>Veritabanı → model (JDBC/SQL, PostgreSQL kablo protokolü, TCP 5432):</b> trainer, tüm satırları <code>SELECT</code> ile çeker, ön işler, eğitir ve test eder.</li>
+<li><b>Model deposu:</b> Eğitilen model ve ölçümler <code>model-artifacts/</code> dizinine yazılır; API bunu açılışta yükler.</li>
+<li><b>İstemci → API (HTTP/JSON, port 8000→8080):</b> Form verisi <code>POST /api/predict</code> ile gönderilir.</li>
+<li><b>Model → veritabanı (JDBC INSERT):</b> Tahmin sınıfı, olasılık ve tam girdi JSON'u <code>tahmin_kayitlari</code> tablosuna yazılır; <code>GET /api/history</code> bu kayıtları geri okur.</li>
+</ol>
+
+<h1>3. Veritabanı Tasarımı</h1>
+<p>Veritabanı iki tablodan oluşmaktadır: eğitim verisini tutan <code>raw_kredi_verileri</code> ve model çıktılarını tutan <code>tahmin_kayitlari</code>.</p>
+<h2>3.1 raw_kredi_verileri (kaynak veri)</h2>
+<table>
+<tr><th>Alan grubu</th><th>Sütunlar</th><th>Tip</th></tr>
+<tr><td>Anahtar</td><td>musteri_id</td><td>VARCHAR(32) PRIMARY KEY</td></tr>
+<tr><td>Tanımlayıcı</td><td>musteri_adi</td><td>VARCHAR(80) (modelde kullanılmaz)</td></tr>
+<tr><td>Kategorik (5)</td><td>cinsiyet, sehir, egitim_durumu, calisma_durumu, sektor</td><td>VARCHAR(10-80)</td></tr>
+<tr><td>Parasal</td><td>aylik_gelir_tl, kredi_karti_limiti_tl, kredi_karti_borcu_tl, kredi_tutari_tl, aylik_kredi_odemesi_tl, toplam_borc_tl</td><td>NUMERIC(14,2)</td></tr>
+<tr><td>Oran</td><td>kredi_karti_kullanim_orani, borc_gelir_orani, son_12_ay_odeme_orani, aylik_borc_odeme_orani</td><td>NUMERIC(10,4-5)</td></tr>
+<tr><td>Süre / sayaç</td><td>yas, kredi_skoru, kredi_vadesi_ay, gec_odeme_sayisi_12_ay, maksimum_gecikme_gunu, banka_musterilik_suresi_ay, aktif_urun_sayisi, dijital_bankacilik_kullanim_skoru</td><td>SMALLINT</td></tr>
+<tr><td>Süre (ondalık)</td><td>calisma_suresi_yil, kredi_gecmisi_yil</td><td>NUMERIC(6,2)</td></tr>
+<tr><td>Hedef</td><td>temerrut</td><td>SMALLINT, CHECK (temerrut IN (0,1))</td></tr>
+</table>
+<h2>3.2 tahmin_kayitlari (model çıktısı)</h2>
+<pre>CREATE TABLE tahmin_kayitlari (
+  tahmin_id BIGSERIAL PRIMARY KEY,
+  musteri_id VARCHAR(40) NOT NULL,
+  yas SMALLINT, aylik_gelir_tl NUMERIC(14,2), kredi_skoru SMALLINT,
+  kredi_tutari_tl NUMERIC(14,2), toplam_borc_tl NUMERIC(14,2),
+  borc_gelir_orani NUMERIC(10,5), gec_odeme_sayisi_12_ay SMALLINT,
+  tahmin_edilen_temerrut SMALLINT CHECK (tahmin_edilen_temerrut IN (0,1)),
+  temerrut_olasiligi NUMERIC(8,6) NOT NULL,
+  girdi_verisi JSONB NOT NULL,
+  tahmin_zamani TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP);</pre>
+<h2>3.3 İndeksler</h2>
+<table>
+<tr><th>İndeks</th><th>Tablo / Sütun</th><th>Gerekçe</th></tr>
+<tr><td>idx_kredi_temerrut</td><td>raw_kredi_verileri(temerrut)</td><td>Sınıf dağılımı ve filtreli analiz sorguları</td></tr>
+<tr><td>idx_kredi_skoru</td><td>raw_kredi_verileri(kredi_skoru)</td><td>Skor aralığı sorguları</td></tr>
+<tr><td>idx_kredi_borc_gelir</td><td>raw_kredi_verileri(borc_gelir_orani)</td><td>Risk segmentasyonu sorguları</td></tr>
+<tr><td>idx_tahmin_musteri</td><td>tahmin_kayitlari(musteri_id)</td><td>Müşteri bazlı geçmiş</td></tr>
+<tr><td>idx_tahmin_zamani</td><td>tahmin_kayitlari(tahmin_zamani DESC)</td><td>"Son N tahmin" sorgusunu sıralama maliyeti olmadan karşılar</td></tr>
+</table>
+<h2>3.4 Tasarım Gerekçeleri</h2>
+<p>Veri sabit şemalı ve sayısal olduğundan ilişkisel model seçilmiştir; <code>NUMERIC</code>/<code>SMALLINT</code> tipleri ve <code>CHECK</code> kısıtları hatalı verinin tabloya girmesini engeller. Kaynak tablo, tek bir müşteri varlığını temsil ettiği ve ayrı bir tekrar eden grup içermediği için 3NF ile uyumludur; kategorik değerler (şehir, sektör vb.) ise modelin tek bir <code>SELECT</code> ile ek <code>JOIN</code> gerekmeden okuyabilmesi için bilinçli olarak ayrı referans tablolarına bölünmemiş (kontrollü denormalizasyon), model tarafında one-hot kodlanmıştır. <code>tahmin_kayitlari</code> tablosunda <code>musteri_id</code> benzersiz değildir; aynı müşterinin her yeni değerlendirmesi ayrı kayıttır ve <code>tahmin_id</code> ile ayırt edilir. Başvurunun tamamı <code>JSONB</code> olarak saklandığından tahmin, sonradan denetim veya yeniden üretim için tüm girdisiyle izlenebilir; sık sorgulanan alanlar ise ayrı sütunlarda tutularak JSON ayrıştırma maliyeti önlenmiştir.</p>
+
+<h1>4. Makine Öğrenmesi Süreci ve Sonuçlar</h1>
+<h2>4.1 Veritabanından Veri Çekme</h2>
+<pre>SELECT yas, cinsiyet, sehir, egitim_durumu, calisma_durumu, sektor,
+       aylik_gelir_tl, calisma_suresi_yil, kredi_gecmisi_yil, kredi_skoru,
+       kredi_karti_limiti_tl, kredi_karti_kullanim_orani, kredi_karti_borcu_tl,
+       kredi_tutari_tl, kredi_vadesi_ay, aylik_kredi_odemesi_tl, toplam_borc_tl,
+       borc_gelir_orani, gec_odeme_sayisi_12_ay, maksimum_gecikme_gunu,
+       son_12_ay_odeme_orani, aylik_borc_odeme_orani, banka_musterilik_suresi_ay,
+       aktif_urun_sayisi, dijital_bankacilik_kullanim_skoru, temerrut
+FROM raw_kredi_verileri ORDER BY musteri_id;</pre>
+<p>Sorgu <code>TrainingDataRepository</code> sınıfında Spring <code>JdbcTemplate</code> ile çalıştırılır. Kimlik ve ad alanları sızıntı/gürültü yaratmaması için özellik kümesine dahil edilmez.</p>
+<h2>4.2 Veri Ön İşleme</h2>
+<ul>
+<li><b>Temizleme:</b> Şema düzeyinde <code>NOT NULL</code> ve tip kısıtları sayesinde eksik değer bulunmaz; tahmin sırasında gelen girdiler API'de doğrulanır (hatalı girdi için HTTP 422).</li>
+<li><b>Bölme:</b> Sınıf oranı korunarak (stratified) %80 eğitim / %20 test ayrımı; sabit tohum (seed = 42).</li>
+<li><b>Normalizasyon:</b> 20 sayısal özellik z-skoru ile standartlaştırılır. Ortalama ve standart sapma <u>yalnızca eğitim kümesinden</u> öğrenilir (veri sızıntısı önlenir) ve <code>preprocessing.json</code> dosyasına kaydedilir; çıkarımda aynı parametreler kullanılır.</li>
+<li><b>Kodlama:</b> 5 kategorik özellik (cinsiyet, şehir, eğitim, çalışma durumu, sektör) one-hot kodlanır.</li>
+<li><b>Dengesizlik:</b> Eğitim kümesinde sınıf ağırlığı <code>n / (2 · n_sınıf)</code> ile azınlık sınıfa daha yüksek ağırlık verilir.</li>
+</ul>
+<h2>4.3 Algoritma ve Eğitim</h2>
+<table>
+<tr><th>Parametre</th><th>Değer</th></tr>
+<tr><td>Algoritma</td><td>Tribuo RandomForestTrainer (CART sınıflandırma ağaçları, VotingCombiner)</td></tr>
+<tr><td>Ağaç sayısı / azami derinlik</td><td>100 / 12</td></tr>
+<tr><td>Bölünmede özellik oranı</td><td>√p / p (rastgele alt küme)</td></tr>
+<tr><td>Rastgelelik tohumu</td><td>42</td></tr>
+<tr><td>Eğitim / test satırı</td><td>80.000 / 20.000</td></tr>
+<tr><td>Sınıf dağılımı (toplam)</td><td>Temerrüt yok: 87.102 &nbsp; Temerrüt: 12.898</td></tr>
+</table>
+<h2>4.4 Model Performansı</h2>
+<table>
+<tr><th>Metrik</th><th>Değer</th></tr>
+<tr><td>Accuracy</td><td>0,8530</td></tr>
+<tr><td>Precision (temerrüt sınıfı)</td><td>0,4605</td></tr>
+<tr><td>Recall (temerrüt sınıfı)</td><td>0,8163</td></tr>
+<tr><td>F1-score</td><td>0,5888</td></tr>
+<tr><td>ROC-AUC</td><td>0,9130</td></tr>
+</table>
+<p class="cap" style="margin-top:2pt">Tablo: Test kümesi (20.000 kayıt) metrikleri</p>
+<table style="width:60%;margin-left:auto;margin-right:auto">
+<tr><th></th><th>Tahmin: Temerrüt yok</th><th>Tahmin: Temerrüt</th></tr>
+<tr><th>Gerçek: Temerrüt yok</th><td>14.953 (TN)</td><td>2.467 (FP)</td></tr>
+<tr><th>Gerçek: Temerrüt</th><td>474 (FN)</td><td>2.106 (TP)</td></tr>
+</table>
+<p class="cap" style="margin-top:2pt">Tablo: Karışıklık matrisi</p>
+<p><b>Yorum.</b> Veri dengesiz olduğundan tüm müşterileri "temerrüt yok" olarak etiketleyen basit bir model bile yaklaşık %87 accuracy elde ederdi; bu nedenle accuracy tek başına yeterli değildir. Model, gerçek temerrütlerin %81,6'sını yakalamaktadır (2.580 temerrütten 2.106'sı), ancak yakalanan temerrüt uyarılarının yalnızca %46'sı doğrudur (2.467 yanlış alarm). Kredi riskinde temerrüdü kaçırmanın maliyeti genellikle yanlış alarm maliyetinden yüksek olduğu için yüksek recall tercih edilmiş ve sınıf ağırlıkları bu amaçla kullanılmıştır. ROC-AUC = 0,913 modelin iki sınıfı olasılık sıralamasıyla iyi ayırdığını göstermektedir. Karar eşiği iş gereksinimine göre ayarlanarak precision/recall dengesi değiştirilebilir.</p>
+<h2>4.5 Model Çıktılarının Sisteme Geri Yazılması</h2>
+<pre>INSERT INTO tahmin_kayitlari (musteri_id, yas, aylik_gelir_tl, kredi_skoru,
+  kredi_tutari_tl, toplam_borc_tl, borc_gelir_orani, gec_odeme_sayisi_12_ay,
+  tahmin_edilen_temerrut, temerrut_olasiligi, girdi_verisi)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
+RETURNING tahmin_id, tahmin_zamani;</pre>
+<p>Web arayüzünden gönderilen her başvuru için model, temerrüt olasılığını ve sınıfı üretir; sonuç ekranda gösterilirken aynı anda yukarıdaki sorgu ile PostgreSQL'e kaydedilir. <code>GET /api/history</code> uç noktası bu tablodan <code>ORDER BY tahmin_zamani DESC LIMIT ?</code> ile son kayıtları okuyarak geçmiş ekranını besler. Böylece veri tabanı → model → veritabanı döngüsü tamamlanır. Bu çalışmada kaydedilen tahminler otomatik yeniden eğitime dahil edilmemektedir; bu bir geliştirme önerisi olarak ele alınmıştır.</p>
+<h2>4.6 Veri Yapısının Performansa Etkisi</h2>
+<p>İlişkisel tablo yapısında alanlar sabit tiplidir; veri satır-sütun biçiminde doğrudan <code>ResultSet</code> üzerinden Java nesnelerine eşlenir ve model için ek bir ayrıştırma (JSON parse, iç içe doküman düzleştirme) gerekmez. 100.000 satırlık sabit şemalı veri için bu durum eğitim verisinin tek bir sorguyla basit ve öngörülebilir biçimde çekilmesini sağlar; ayrıca tip ve CHECK kısıtları modele temiz veri ulaşmasını garanti ederek model kalitesini dolaylı olarak korur. Doküman tabanlı (JSON/MongoDB) bir yapı, şeması sık değişen veriler için esneklik sağlasa da her kayıtta alan adlarının tekrarı ve çalışma zamanında ayrıştırma gerektireceğinden bu tür tabular veride ek maliyet getirir. Projede esneklik gereken tek yer, tahminin tam girdisi olduğundan yalnızca orada <code>JSONB</code> kullanılmıştır. İndeksler (<code>tahmin_zamani</code>, <code>musteri_id</code>) geçmiş sorgularını hızlandırır; eğitim sorgusu ise tüm tabloyu okuduğu için indeksten değil sıralı taramadan yararlanır. Bu rapor için ayrıca bir süre ölçüm karşılaştırması (benchmark) yapılmamıştır; yukarıdaki değerlendirme tasarım düzeyindedir.</p>
+
+<h1>5. Uygulama ve Kurulum</h1>
+<h2>5.1 Gereksinimler</h2>
+<table>
+<tr><th>Yazılım</th><th>Sürüm</th></tr>
+<tr><td>Docker Desktop + Docker Compose</td><td>Güncel (Compose v2)</td></tr>
+<tr><td>PostgreSQL (konteyner imajı)</td><td>postgres:16-alpine</td></tr>
+<tr><td>Java (derleme/çalıştırma)</td><td>21 (Temurin), Maven 3.9</td></tr>
+<tr><td>Spring Boot / Tribuo</td><td>Spring Boot 4.x / Tribuo 4.3.2</td></tr>
+</table>
+<h2>5.2 Docker ile Çalıştırma</h2>
+<pre>git clone &lt;GITHUB_DEPO_BAGLANTISI&gt;
+cd kredi_risk_projesi
+Copy-Item .env.example .env      # Linux/macOS: cp .env.example .env
+docker compose up --build</pre>
+<p>Servisler sırasıyla başlar: <code>db</code> (PostgreSQL, şema + CSV yüklemesi) → <code>trainer</code> (SQL ile veri çeker, modeli eğitir, çıkış yapar) → <code>api</code> (modeli yükler, port 8000'de yayında). Sonraki açılışlarda <code>model-artifacts/</code> dosyaları mevcutsa eğitim atlanır.</p>
+<table>
+<tr><th>Adres</th><th>Açıklama</th></tr>
+<tr><td>http://localhost:8000</td><td>Web arayüzü</td></tr>
+<tr><td>http://localhost:8000/docs</td><td>Swagger / OpenAPI</td></tr>
+<tr><td>http://localhost:8000/api/health</td><td>API, model ve veritabanı durumu</td></tr>
+</table>
+<h2>5.3 Yapılandırma (.env)</h2>
+<pre>DB_NAME=credit_db
+DB_USER=postgres
+DB_PASSWORD=&lt;güçlü_bir_parola&gt;</pre>
+<p><code>.env</code> dosyası GitHub'a gönderilmez. Uygulama ayarları <code>application.yml</code> içinde ortam değişkenlerinden okunur (<code>DB_HOST, DB_PORT, MODEL_DIR, FORCE_RETRAIN</code>), bağlantı havuzu en fazla 8 bağlantıdır.</p>
+<h2>5.4 Modeli Yeniden Eğitme ve Test</h2>
+<pre>$env:FORCE_RETRAIN="true"
+docker compose run --rm trainer
+Remove-Item Env:FORCE_RETRAIN
+docker compose up -d api
+
+.\mvnw.cmd test        # birim testleri</pre>
+<h2>5.5 Örnek Kullanım ve Doğrulama</h2>
+<pre>docker compose exec db psql -U postgres -d credit_db -c "SELECT COUNT(*) FROM raw_kredi_verileri;"
+docker compose exec db psql -U postgres -d credit_db -c "SELECT tahmin_id, musteri_id, temerrut_olasiligi, tahmin_edilen_temerrut FROM tahmin_kayitlari ORDER BY tahmin_zamani DESC LIMIT 5;"</pre>
+<p>İlk komut 100.000 sonucunu verir; ikinci komut arayüzden yapılan son tahminlerin veritabanına yazıldığını doğrular.</p>
+<h2>5.6 API Uçları</h2>
+<table>
+<tr><th>Yöntem</th><th>Yol</th><th>İşlev</th></tr>
+<tr><td>POST</td><td>/api/predict</td><td>Tahmin üretir ve PostgreSQL'e kaydeder</td></tr>
+<tr><td>GET</td><td>/api/history</td><td>Son tahmin kayıtları</td></tr>
+<tr><td>GET</td><td>/api/form-options</td><td>Geçerli kategorik değerler</td></tr>
+<tr><td>GET</td><td>/api/model-info</td><td>Algoritma ve eğitim metrikleri</td></tr>
+<tr><td>GET</td><td>/api/health</td><td>Sağlık kontrolü</td></tr>
+</table>
+
+<h1>6. Sonuç ve Değerlendirme</h1>
+<p><b>Genel çıktılar.</b> 100.000 kayıtlık kredi verisi PostgreSQL'de saklanmış, doğrudan SQL/JDBC ile çekilmiş, Java ile standardizasyon ve one-hot kodlama uygulanmış, Random Forest modeli eğitilip test edilmiş ve model çıktıları tekrar veritabanına yazılmıştır. Model %85,3 accuracy, %81,6 recall ve 0,913 ROC-AUC elde etmiştir. Sistem Docker Compose ile tek komutla yeniden üretilebilir.</p>
+<p><b>Güçlü yönler.</b> CSV'ye bağımlılık olmaması; iki yönlü veri akışı; sızıntısız ön işleme; denetlenebilir (JSONB girdi içeren) tahmin kayıtları; tekrarlanabilir eğitim (sabit seed); çalışma zamanında Python bağımlılığı olmayan tek dil (Java) yığını; Swagger ve sağlık kontrolü ile gözlemlenebilirlik; birim testleri.</p>
+<p><b>Zayıf yönler.</b> Precision düşüktür (0,46) ve çok sayıda yanlış alarm üretir; veri seti sentetik/örnek nitelikli olduğundan gerçek banka verisindeki başarı garanti edilemez; yalnızca tek algoritma denenmiş, hiperparametre araması yapılmamıştır; tahmin kayıtları yeniden eğitimde kullanılmamaktadır; kimlik doğrulama ve cache katmanı bulunmaz; süre ölçümü (benchmark) yapılmamıştır.</p>
+<p><b>Geliştirme önerileri.</b> Karar eşiğinin maliyete duyarlı ayarlanması; Gradient Boosting, Logistic Regression gibi algoritmalarla karşılaştırma ve çapraz doğrulama; SHAP vb. ile açıklanabilirlik; gerçek etiketler geldikçe tahmin tablosundan periyodik yeniden eğitim hattı; kimlik doğrulama ve Redis tabanlı cache; MongoDB ile aynı akışın karşılaştırmalı performans testi.</p>
+<p><b>Ölçeklenebilirlik ve gerçek dünya uygunluğu.</b> API durumsuz (stateless) olduğundan yük dengeleyici arkasında yatay olarak çoğaltılabilir; PostgreSQL okuma kopyaları (replica) ve tahmin tablosunda zaman bazlı bölümleme ile büyüyebilir. Mevcut hâli akademik bir karar destek prototipidir. Gerçek kredi kararlarında mevzuat uyumu, model açıklanabilirliği, ayrımcılık (adillik) analizi ve insan onayı zorunludur.</p>
+
+<h1>Kaynakça</h1>
+<ol class="ref">
+<li>Breiman, L. (2001). Random forests. <i>Machine Learning, 45</i>(1), 5–32. https://doi.org/10.1023/A:1010933404324</li>
+<li>Fawcett, T. (2006). An introduction to ROC analysis. <i>Pattern Recognition Letters, 27</i>(8), 861–874. https://doi.org/10.1016/j.patrec.2005.10.010</li>
+<li>Pocock, A. (2021). Tribuo: Machine learning with provenance in Java. <i>arXiv preprint arXiv:2110.03022</i>.</li>
+<li>PostgreSQL Global Development Group. (2024). <i>PostgreSQL 16 documentation</i>. https://www.postgresql.org/docs/16/</li>
+<li>VMware / Broadcom. (n.d.). <i>Spring Boot reference documentation</i>. https://docs.spring.io/spring-boot/</li>
+<li>Docker Inc. (n.d.). <i>Docker Compose documentation</i>. https://docs.docker.com/compose/</li>
+<li>Oracle. (n.d.). <i>JDBC API documentation</i>. https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/package-summary.html</li>
+<li>Kaggle. (n.d.). <i>Datasets</i>. https://www.kaggle.com/datasets</li>
+</ol>
+</body></html>

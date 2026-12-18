@@ -1,0 +1,62 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-credit_db}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-mysecretpassword}
+    ports:
+      - "5432:5432"
+    volumes:
+      - credit_db_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./data/turkiye_2026_temerrut_tahmin_verisi_100k.csv:/docker-entrypoint-initdb.d/kredi_verisi.csv:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-credit_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  trainer:
+    build: .
+    command:
+      - --spring.profiles.active=trainer
+      - --spring.main.web-application-type=none
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-credit_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-mysecretpassword}
+      MODEL_DIR: /app/model-artifacts
+      FORCE_RETRAIN: ${FORCE_RETRAIN:-false}
+    volumes:
+      - ./model-artifacts:/app/model-artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-credit_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-mysecretpassword}
+      MODEL_DIR: /app/model-artifacts
+      SERVER_PORT: 8080
+    ports:
+      - "8000:8080"
+    volumes:
+      - ./model-artifacts:/app/model-artifacts:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      trainer:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  credit_db_data:
